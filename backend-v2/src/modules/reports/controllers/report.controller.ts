@@ -10,6 +10,7 @@ import {
   exportPaymentsCsv,
 } from '../services/export-report.service';
 import { getFinancialReport } from '../services/financial-report.service';
+import { getFlatDuesReport } from '../services/flat-dues-report.service';
 
 function societyId(req: Request): string {
   return String(req.societyId);
@@ -27,6 +28,11 @@ export async function collectionReportHandler(req: Request, res: Response): Prom
 
 export async function outstandingReportHandler(req: Request, res: Response): Promise<void> {
   const data = await getOutstandingReport(societyId(req), req.query as never);
+  res.json({ success: true, data });
+}
+
+export async function flatDuesReportHandler(req: Request, res: Response): Promise<void> {
+  const data = await getFlatDuesReport(societyId(req), req.query as never);
   res.json({ success: true, data });
 }
 

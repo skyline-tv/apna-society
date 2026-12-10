@@ -6,6 +6,7 @@ import {
   complaintAnalyticsHandler,
   exportReportHandler,
   financialReportHandler,
+  flatDuesReportHandler,
   outstandingReportHandler,
   reportsDashboardHandler,
 } from '../controllers/report.controller';
@@ -16,6 +17,7 @@ import {
   exportQuerySchema,
   exportTypeParamSchema,
   financialReportQuerySchema,
+  flatDuesReportQuerySchema,
   outstandingReportQuerySchema,
 } from '../validators/report.validators';
 
@@ -40,6 +42,11 @@ router.get(
   '/reports/outstanding',
   validateQuery(outstandingReportQuerySchema),
   asyncHandler(outstandingReportHandler),
+);
+router.get(
+  '/reports/dues',
+  validateQuery(flatDuesReportQuerySchema),
+  asyncHandler(flatDuesReportHandler),
 );
 router.get(
   '/reports/complaints',

@@ -205,6 +205,7 @@ Future<void> shareReceiptPdfBytes({
   required List<int> bytes,
   required String filename,
   String? text,
+  String? subject,
 }) async {
   final fileName = filename.toLowerCase().endsWith('.pdf')
       ? filename
@@ -225,7 +226,7 @@ Future<void> shareReceiptPdfBytes({
         ),
       ],
       text: text ?? 'Receipt $label',
-      subject: 'Receipt $label',
+      subject: subject ?? 'Receipt $label',
     ),
   );
 }

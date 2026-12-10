@@ -313,3 +313,56 @@ describe('Complaint analytics and dashboard', () => {
     expect(complaintsCsv.text).toContain('complaintNumber,status,category');
   });
 });
+
+describe('Flat dues register (Excel format)', () => {
+  it('returns one row per flat with due/received/interest/balance', async () => {
+    const setup = await setupSociety('rdue');
+    const range = { from: '2026-07-01T00:00:00.000Z', to: '2026-09-30T23:59:59.000Z' };
+
+    const res = await request(app)
+      .get('/api/v1/admin/reports/dues')
+      .set('Authorization', `Bearer ${setup.ctx.token}`)
+      .query(range);
+    expect(res.status).toBe(200);
+    const { items, totals } = res.body.data;
+    expect(items.map((r: { flatLabel: string }) => r.flatLabel.split('-')[0])).toEqual([
+      'A',
+      'A',
+      'B',
+    ]);
+
+    const a1 = items.find((r: { flatId: string }) => r.flatId === setup.flatA1);
+    expect(a1.ownerName).toBe(setup.ownerA.name);
+    expect(a1.maintenanceDuePaise).toBe(400_000);
+    expect(a1.amountReceivedPaise).toBeGreaterThanOrEqual(200_000);
+    for (const r of items) {
+      expect(r.balanceDuePaise).toBe(
+        r.maintenanceDuePaise + r.interestPaise - r.amountReceivedPaise,
+      );
+    }
+    expect(totals.flatCount).toBe(3);
+    expect(totals.maintenanceDuePaise).toBe(1_200_000);
+
+    // Owner removed → "Unassigned"; fully paid flat hidden by onlyDue.
+    await FlatModel.updateOne(
+      { _id: setup.wingA.flats[1]._id },
+      { $unset: { activeOwnerUserId: 1 }, occupancyStatus: 'VACANT' },
+    );
+    await BillModel.updateMany(
+      { flatId: setup.wingB.flats[0]._id },
+      { $set: { outstandingPrincipalPaise: 0, amountPaidPaise: 300_000, status: 'PAID' } },
+    );
+    const due = await request(app)
+      .get('/api/v1/admin/reports/dues')
+      .set('Authorization', `Bearer ${setup.ctx.token}`)
+      .query({ ...range, onlyDue: 'true' });
+    expect(due.status).toBe(200);
+    expect(due.body.data.items).toHaveLength(2);
+    expect(
+      due.body.data.items.find(
+        (r: { flatId: string }) => r.flatId === String(setup.wingA.flats[1]._id),
+      ).ownerName,
+    ).toBe('Unassigned');
+
+  });
+});

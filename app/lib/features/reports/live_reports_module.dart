@@ -12,6 +12,8 @@ import '../../api/repositories/live_repositories.dart';
 import '../../app_core.dart';
 import '../../ui/components.dart';
 import '../../ui/load_failure.dart';
+import '../billing/receipt_document.dart' show shareReceiptPdfBytes;
+import 'dues_report_pdf.dart';
 
 String reportErrorMessage(Object error) {
   if (error is ApiException) {
@@ -73,7 +75,7 @@ class LiveAdminReportsPage extends StatefulWidget {
 
 class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
+  late final TabController _tabs = TabController(length: 5, vsync: this);
   late Future<_ReportsBundle> _future = _load();
 
   DateTime? _from;
@@ -82,6 +84,7 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
   int _outstandingPage = 1;
   List<WingSummary> _wings = const [];
   bool _exporting = false;
+  bool _onlyDue = false;
 
   @override
   void initState() {
@@ -123,6 +126,7 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
       repos.reports.financial(query: q, force: force),
       repos.reports.collections(query: q, force: force),
       repos.reports.outstanding(query: q, force: force),
+      repos.reports.dues(query: q, onlyDue: _onlyDue, force: force),
     ]);
     return _ReportsBundle(
       society: results[0] as DashboardStats,
@@ -130,6 +134,7 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
       financial: results[2] as FinancialReport,
       collections: results[3] as CollectionReport,
       outstanding: results[4] as OutstandingReport,
+      dues: results[5] as FlatDuesReport,
     );
   }
 
@@ -256,6 +261,33 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
     }
   }
 
+  void _toggleOnlyDue() => setState(() {
+        _onlyDue = !_onlyDue;
+        _future = _load(force: true);
+      });
+
+  Future<void> _exportDues(FlatDuesReport r) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final bytes = await buildDuesReportPdf(
+        r,
+        periodLabel: _periodLabel(r.from, r.to, wingCode: r.wingCode),
+      );
+      final name = duesReportPdfFilename(wingCode: r.wingCode, to: r.to);
+      await shareReceiptPdfBytes(
+        bytes: bytes,
+        filename: name,
+        subject: 'Maintenance dues report',
+        text: 'Maintenance dues report ($name)',
+      );
+    } catch (e) {
+      if (mounted) showErrorSnack(context, reportErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Widget _exportButton(String type,
       {required String from, required String to}) {
     return SecondaryButton(
@@ -294,6 +326,12 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
                   selected: _wingCode != null,
                   onSelected: _pickWing,
                 ),
+              AppFilterChip(
+                label: 'Balance due only',
+                icon: Icons.filter_alt_outlined,
+                selected: _onlyDue,
+                onSelected: _toggleOnlyDue,
+              ),
               if (_filtered)
                 AppFilterChip(
                   label: 'Clear',
@@ -311,6 +349,7 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             tabs: const [
+              Tab(text: 'Dues'),
               Tab(text: 'Overview'),
               Tab(text: 'Financial'),
               Tab(text: 'Collections'),
@@ -336,6 +375,7 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
               return TabBarView(
                 controller: _tabs,
                 children: [
+                  _wrap(_duesTab(b.dues)),
                   _wrap(_dashboardTab(b)),
                   _wrap(_financialTab(b.financial)),
                   _wrap(_collectionsTab(b.collections)),
@@ -358,6 +398,37 @@ class _LiveAdminReportsPageState extends State<LiveAdminReportsPage>
           children: children,
         ),
       );
+
+  List<Widget> _duesTab(FlatDuesReport r) {
+    return [
+      Text(_periodLabel(r.from, r.to, wingCode: r.wingCode), style: T.caption),
+      const SizedBox(height: 12),
+      MetricBand(items: [
+        MetricItem('Maintenance due', duesAmount(r.maintenanceDuePaise)),
+        MetricItem('Received', duesAmount(r.amountReceivedPaise),
+            valueColor: C.green),
+        MetricItem('Balance due', duesAmount(r.balanceDuePaise),
+            valueColor: r.balanceDuePaise > 0 ? C.error : C.navy),
+      ]),
+      const SizedBox(height: 12),
+      PrimaryButton(
+        label: 'Download PDF',
+        icon: Icons.picture_as_pdf_rounded,
+        busy: _exporting,
+        onPressed: r.items.isEmpty ? null : () => _exportDues(r),
+      ),
+      const SizedBox(height: 12),
+      if (r.items.isEmpty)
+        EmptyState(
+          _onlyDue
+              ? 'No flats with a balance due in this period'
+              : 'No bills in this period',
+          icon: Icons.task_alt_rounded,
+        )
+      else
+        DuesTable(report: r),
+    ];
+  }
 
   List<Widget> _dashboardTab(_ReportsBundle b) {
     final fin = b.dashboard.financial;
@@ -672,6 +743,7 @@ class _ReportsBundle {
     required this.financial,
     required this.collections,
     required this.outstanding,
+    required this.dues,
   });
 
   final DashboardStats society;
@@ -679,4 +751,100 @@ class _ReportsBundle {
   final FinancialReport financial;
   final CollectionReport collections;
   final OutstandingReport outstanding;
+  final FlatDuesReport dues;
+}
+
+/// Excel-style dues register: Wing · Flat · Owner · Due · Received · Interest · Balance.
+class DuesTable extends StatelessWidget {
+  const DuesTable({super.key, required this.report});
+
+  final FlatDuesReport report;
+
+  static const _header = Color(0xFFFFF200);
+  static const _border = BorderSide(color: Colors.black54, width: 0.6);
+
+  static const _widths = <double>[52, 76, 170, 104, 104, 76, 96];
+  static const _titles = duesColumnTitles;
+
+  Widget _cell(String text,
+      {bool bold = false, Color? color, int maxLines = 2}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+          color: color ?? C.navy,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = report;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Table(
+          border: const TableBorder(
+            top: _border,
+            bottom: _border,
+            left: _border,
+            right: _border,
+            horizontalInside: _border,
+            verticalInside: _border,
+          ),
+          columnWidths: {
+            for (var i = 0; i < _widths.length; i++)
+              i: FixedColumnWidth(_widths[i]),
+          },
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: [
+            TableRow(
+              decoration: const BoxDecoration(color: _header),
+              children: [
+                for (final title in _titles)
+                  _cell(title, bold: true, maxLines: 2),
+              ],
+            ),
+            for (final r in t.items)
+              TableRow(
+                decoration: const BoxDecoration(color: C.surface),
+                children: [
+                  _cell(r.wingCode),
+                  _cell(r.flatLabel),
+                  _cell(r.ownerName,
+                      color: r.ownerName == 'Unassigned' ? C.muted : null),
+                  _cell(duesAmount(r.maintenanceDuePaise)),
+                  _cell(duesAmount(r.amountReceivedPaise)),
+                  _cell(duesAmount(r.interestPaise)),
+                  _cell(duesAmount(r.balanceDuePaise),
+                      bold: r.balanceDuePaise > 0,
+                      color: r.balanceDuePaise > 0 ? C.error : C.green),
+                ],
+              ),
+            TableRow(
+              decoration: const BoxDecoration(color: _header),
+              children: [
+                _cell('TOTAL', bold: true),
+                _cell('', bold: true),
+                _cell('${t.flatCount} flat${t.flatCount == 1 ? '' : 's'}',
+                    bold: true),
+                _cell(duesAmount(t.maintenanceDuePaise), bold: true),
+                _cell(duesAmount(t.amountReceivedPaise), bold: true),
+                _cell(duesAmount(t.interestPaise), bold: true),
+                _cell(duesAmount(t.balanceDuePaise), bold: true),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

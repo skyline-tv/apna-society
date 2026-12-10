@@ -58,6 +58,19 @@ class ReportApi {
     );
   }
 
+  Future<FlatDuesReport> dues({
+    ReportQuery query = const ReportQuery(),
+    bool onlyDue = false,
+    String? societyId,
+  }) {
+    return _client.get(
+      '$_root/dues',
+      query: {...query.toQuery(), 'onlyDue': onlyDue ? 'true' : null},
+      societyId: societyId,
+      decode: FlatDuesReport.fromJson,
+    );
+  }
+
   Future<ComplaintReport> complaints({
     ReportQuery query = const ReportQuery(),
     String? societyId,

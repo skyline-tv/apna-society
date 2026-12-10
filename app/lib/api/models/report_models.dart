@@ -290,6 +290,92 @@ class OutstandingReport {
   }
 }
 
+/// One row of the flat-wise dues register (society Excel format).
+class FlatDuesRow {
+  const FlatDuesRow({
+    required this.flatId,
+    required this.wingCode,
+    required this.flatNumber,
+    required this.flatLabel,
+    required this.ownerName,
+    required this.maintenanceDuePaise,
+    required this.amountReceivedPaise,
+    required this.interestPaise,
+    required this.balanceDuePaise,
+    required this.billCount,
+  });
+
+  final String flatId;
+  final String wingCode;
+  final String flatNumber;
+  final String flatLabel;
+  final String ownerName;
+  final int maintenanceDuePaise;
+  final int amountReceivedPaise;
+  final int interestPaise;
+  final int balanceDuePaise;
+  final int billCount;
+
+  factory FlatDuesRow.fromJson(JsonMap json) {
+    return FlatDuesRow(
+      flatId: requireString(json, 'flatId'),
+      wingCode: requireString(json, 'wingCode'),
+      flatNumber: requireString(json, 'flatNumber'),
+      flatLabel: requireString(json, 'flatLabel'),
+      ownerName: requireString(json, 'ownerName'),
+      maintenanceDuePaise: requireInt(json, 'maintenanceDuePaise'),
+      amountReceivedPaise: requireInt(json, 'amountReceivedPaise'),
+      interestPaise: requireInt(json, 'interestPaise'),
+      balanceDuePaise: requireInt(json, 'balanceDuePaise'),
+      billCount: requireInt(json, 'billCount'),
+    );
+  }
+}
+
+/// `GET /admin/reports/dues` — one row per flat plus a totals row.
+class FlatDuesReport {
+  const FlatDuesReport({
+    required this.from,
+    required this.to,
+    required this.onlyDue,
+    required this.items,
+    required this.flatCount,
+    required this.maintenanceDuePaise,
+    required this.amountReceivedPaise,
+    required this.interestPaise,
+    required this.balanceDuePaise,
+    this.wingCode,
+  });
+
+  final String from;
+  final String to;
+  final String? wingCode;
+  final bool onlyDue;
+  final List<FlatDuesRow> items;
+  final int flatCount;
+  final int maintenanceDuePaise;
+  final int amountReceivedPaise;
+  final int interestPaise;
+  final int balanceDuePaise;
+
+  factory FlatDuesReport.fromJson(Object? data) {
+    final json = requireMap(data, 'dues report');
+    final totals = requireMap(json['totals'], 'totals');
+    return FlatDuesReport(
+      from: requireString(json, 'from'),
+      to: requireString(json, 'to'),
+      wingCode: optionalString(json, 'wingCode'),
+      onlyDue: optionalBool(json, 'onlyDue') ?? false,
+      items: requireMapList(json, 'items').map(FlatDuesRow.fromJson).toList(),
+      flatCount: requireInt(totals, 'flatCount'),
+      maintenanceDuePaise: requireInt(totals, 'maintenanceDuePaise'),
+      amountReceivedPaise: requireInt(totals, 'amountReceivedPaise'),
+      interestPaise: requireInt(totals, 'interestPaise'),
+      balanceDuePaise: requireInt(totals, 'balanceDuePaise'),
+    );
+  }
+}
+
 class ComplaintTrend {
   const ComplaintTrend({required this.year, required this.month, required this.count});
   final int year;

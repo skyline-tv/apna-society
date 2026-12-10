@@ -17,6 +17,8 @@ class ReportRepository {
   String? _outstandingKey;
   ComplaintReport? _complaints;
   String? _complaintsKey;
+  FlatDuesReport? _dues;
+  String? _duesKey;
 
   void clear() {
     _dashboard = null;
@@ -29,6 +31,8 @@ class ReportRepository {
     _outstandingKey = null;
     _complaints = null;
     _complaintsKey = null;
+    _dues = null;
+    _duesKey = null;
   }
 
   String _key(ReportQuery query) => query.toQuery().values.join('|');
@@ -100,6 +104,21 @@ class ReportRepository {
     final result = await _api.complaints(query: query);
     _complaints = result;
     _complaintsKey = key;
+    return result;
+  }
+
+  Future<FlatDuesReport> dues({
+    ReportQuery query = const ReportQuery(),
+    bool onlyDue = false,
+    bool force = false,
+  }) async {
+    final key = '${_key(query)}|$onlyDue';
+    if (!force && _dues != null && _duesKey == key) {
+      return _dues!;
+    }
+    final result = await _api.dues(query: query, onlyDue: onlyDue);
+    _dues = result;
+    _duesKey = key;
     return result;
   }
 

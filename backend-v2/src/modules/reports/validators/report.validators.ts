@@ -36,6 +36,14 @@ export const outstandingReportQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+export const flatDuesReportQuerySchema = z.object({
+  ...baseFilters,
+  onlyDue: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+});
+
 export const complaintAnalyticsQuerySchema = z.object({
   ...baseFilters,
 });
